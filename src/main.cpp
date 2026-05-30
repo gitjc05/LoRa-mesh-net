@@ -1,0 +1,148 @@
+#include "mesh_comm/mesh_comm.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <iomanip>
+#include <iostream>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <thread>
+
+namespace {
+
+std::mutex console_mutex;
+
+void print_prompt() {
+    std::cout << "> " << std::flush;
+}
+
+void print_received(const mesh_comm::ReceivedMessage& message) {
+    std::lock_guard lock{console_mutex};
+    std::cout << '\n';
+    if (message.type == mesh_comm::ReceivedMessageType::geo_chat) {
+        std::cout << "[GeoChat from 0x" << std::hex << std::setw(8) << std::setfill('0')
+                  << message.from << std::dec << "] " << message.text << '\n';
+    } else {
+        const auto& geo = message.geolocation;
+        std::cout << "[Geolocation from 0x" << std::hex << std::setw(8) << std::setfill('0')
+                  << message.from << std::dec << "]"
+                  << " tId=" << static_cast<unsigned>(geo.track_id)
+                  << " type=" << static_cast<unsigned>(geo.type)
+                  << " pred=" << static_cast<unsigned>(geo.prediction_code)
+                  << " lon=" << geo.longitude
+                  << " lat=" << geo.latitude
+                  << " hae=" << geo.hae << '\n';
+    }
+    print_prompt();
+}
+
+bool try_send_geo_command(mesh_comm::MeshComm& client, const std::string& line) {
+    std::istringstream input{line};
+    std::string command;
+    unsigned track_id = 0;
+    unsigned type = 0;
+    unsigned prediction = 0;
+    mesh_comm::GeolocationMessage message;
+    input >> command >> track_id >> type >> prediction
+          >> message.longitude >> message.latitude >> message.hae;
+    if (!input || track_id > 255 || type > 255 || prediction > 255) {
+        std::lock_guard lock{console_mutex};
+        std::cout << "Usage: /geo <tId> <type> <pred> <lon> <lat> <hae>\n";
+        return false;
+    }
+
+    message.track_id = static_cast<std::uint8_t>(track_id);
+    message.type = static_cast<std::uint8_t>(type);
+    message.prediction_code = static_cast<std::uint8_t>(prediction);
+    return client.send_geolocation(message);
+}
+
+std::string select_serial_device(const std::string& offered_default) {
+#ifdef _WIN32
+    std::cout << "COM port [" << offered_default << "]: " << std::flush;
+#else
+    std::cout << "Serial device [" << offered_default << "]: " << std::flush;
+#endif
+
+    std::string selected_device;
+    if (!std::getline(std::cin, selected_device)) {
+        return "/quit";
+    }
+    if (selected_device.empty()) {
+        return offered_default;
+    }
+    return selected_device;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    mesh_comm::SerialConfig config;
+    if (argc > 1) {
+        config.device = argv[1];
+    }
+
+    mesh_comm::MeshComm client;
+    while (true) {
+        config.device = select_serial_device(config.device);
+        if (config.device == "/quit") {
+            return 0;
+        }
+        if (client.connect(config)) {
+            break;
+        }
+        std::cerr << "Could not connect to " << config.device << ": " << client.last_error() << '\n';
+        std::cerr << "Select another serial device or enter /quit.\n";
+    }
+
+    std::cout << "Mesh Comm connected to " << config.device << '\n'
+              << "Enter GeoChat text, /geo <tId> <type> <pred> <lon> <lat> <hae>, or /quit.\n";
+
+    std::atomic<bool> keep_running{true};
+    std::thread receiver{[&] {
+        bool connection_loss_reported = false;
+        while (keep_running) {
+            for (const auto& message : client.poll_received()) {
+                print_received(message);
+            }
+            if (!client.is_connected() && !connection_loss_reported) {
+                std::lock_guard lock{console_mutex};
+                std::cerr << "\nConnection lost: " << client.last_error() << '\n';
+                print_prompt();
+                connection_loss_reported = true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{50});
+        }
+    }};
+
+    std::string line;
+    while (keep_running) {
+        {
+            std::lock_guard lock{console_mutex};
+            print_prompt();
+        }
+        if (!std::getline(std::cin, line) || line == "/quit") {
+            keep_running = false;
+            break;
+        }
+
+        bool sent = false;
+        if (line.rfind("/geo", 0) == 0) {
+            sent = try_send_geo_command(client, line);
+        } else if (!line.empty()) {
+            sent = client.send_geo_chat(line);
+        }
+
+        if (!sent && !line.empty()) {
+            std::lock_guard lock{console_mutex};
+            std::cerr << "Send failed: " << client.last_error() << '\n';
+        }
+    }
+
+    keep_running = false;
+    receiver.join();
+    client.disconnect();
+    return 0;
+}
