@@ -54,6 +54,8 @@ void SerialPort::open(const SerialConfig& config) {
     state.fParity = FALSE;
     state.fOutxCtsFlow = FALSE;
     state.fOutxDsrFlow = FALSE;
+    // Base DUO USB CDC accepts writes without these lines, but it does not
+    // stream inbound API frames to Windows hosts until both are asserted.
     state.fDtrControl = DTR_CONTROL_ENABLE;
     state.fDsrSensitivity = FALSE;
     state.fOutX = FALSE;
@@ -152,6 +154,7 @@ void SerialPort::open(const SerialConfig& config) {
     state.c_cflag &= ~CSTOPB;
     state.c_cflag &= ~CRTSCTS;
     state.c_cc[VMIN] = 0;
+    // Return after at most 100 ms so the reader loop remains responsive.
     state.c_cc[VTIME] = 1;
     if (tcsetattr(file_descriptor_, TCSANOW, &state) != 0) {
         close();

@@ -5,6 +5,8 @@
 namespace mesh_comm::protocol {
 namespace {
 
+// This is a deliberately small protobuf wire codec. It implements only the
+// primitive wire types needed by the Meshtastic messages used in this project.
 enum class WireType : std::uint8_t {
     varint = 0,
     fixed_64 = 1,
@@ -144,6 +146,8 @@ Bytes encode_mesh_packet(
     std::uint32_t channel_index) {
     Bytes output;
     append_fixed_32_field(output, 2, destination);
+    // Protobuf omits scalar defaults. Leaving channel 0 absent matches the
+    // official SDK representation while secondary channels are explicit.
     if (channel_index != public_channel_index) {
         append_varint_field(output, 3, channel_index);
     }
@@ -175,8 +179,12 @@ bool decode_data(std::span<const std::uint8_t> bytes, ReceivedPacket& packet) {
                 return false;
             }
             packet.payload.assign(payload.begin(), payload.end());
-        } else if (!reader.skip(type)) {
-            return false;
+        } else {
+            // Ignore fields added by newer firmware when their wire type is
+            // understood, keeping this intentionally small decoder tolerant.
+            if (!reader.skip(type)) {
+                return false;
+            }
         }
     }
     return true;
@@ -334,6 +342,8 @@ std::optional<std::uint32_t> decode_config_complete_id(
 }
 
 std::vector<Bytes> SerialFrameDecoder::consume(std::span<const std::uint8_t> bytes) {
+    // Device logs and partial reads may be interleaved with API frames. This
+    // state machine resynchronizes on the two-byte frame marker.
     std::vector<Bytes> frames;
     for (const auto byte : bytes) {
         switch (state_) {

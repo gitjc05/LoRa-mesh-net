@@ -9,6 +9,8 @@ namespace mesh_comm::protocol {
 
 using Bytes = std::vector<std::uint8_t>;
 
+// Meshtastic's serial API wraps each protobuf message in:
+//   0x94 0xC3 <two-byte big-endian size> <protobuf bytes>
 inline constexpr std::uint8_t frame_start_1 = 0x94;
 inline constexpr std::uint8_t frame_start_2 = 0xC3;
 inline constexpr std::size_t maximum_radio_payload_size = 512;
@@ -18,6 +20,9 @@ inline constexpr std::uint32_t text_message_app = 1;
 inline constexpr std::uint32_t private_app = 256;
 inline constexpr std::uint32_t default_hop_limit = 3;
 inline constexpr std::uint32_t reliable_priority = 70;
+
+// The radios are provisioned with the public primary channel at index 0 and
+// the encrypted mesh-net secondary channel at index 1.
 inline constexpr std::uint32_t public_channel_index = 0;
 inline constexpr std::uint32_t private_channel_index = 1;
 inline constexpr std::uint32_t maximum_channel_index = 7;
@@ -31,6 +36,8 @@ struct ReceivedPacket {
     Bytes payload;
 };
 
+// Encodes ToRadio.packet with the decoded Data payload expected by Meshtastic
+// firmware. The radio performs channel encryption before LoRa transmission.
 Bytes encode_to_radio_packet(
     std::uint32_t port_num,
     std::span<const std::uint8_t> payload,
@@ -45,6 +52,7 @@ Bytes encode_heartbeat(std::uint32_t nonce);
 Bytes encode_disconnect();
 Bytes make_serial_frame(std::span<const std::uint8_t> protobuf_payload);
 
+// Decodes the FromRadio.packet subset used by the application.
 std::optional<ReceivedPacket> decode_from_radio(
     std::span<const std::uint8_t> protobuf_payload);
 std::optional<std::uint32_t> decode_config_complete_id(
@@ -52,6 +60,8 @@ std::optional<std::uint32_t> decode_config_complete_id(
 
 class SerialFrameDecoder {
 public:
+    // Accepts arbitrary serial chunks, ignores non-frame bytes, and returns
+    // every complete protobuf payload found while consuming the input.
     std::vector<Bytes> consume(std::span<const std::uint8_t> bytes);
 
 private:

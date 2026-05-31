@@ -20,4 +20,5 @@ Requirements.txt
 *.vcxproj.user
 
 .vs/
+.vscode/
 .idea/

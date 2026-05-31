@@ -18,6 +18,7 @@
 namespace mesh_comm {
 namespace {
 
+// Correlates the initial want_config request with the radio's completion frame.
 constexpr std::uint32_t config_nonce = 69420;
 
 bool debug_enabled() {
@@ -44,6 +45,8 @@ public:
         try {
             serial_.open(config);
             running_ = true;
+            // Meshtastic's serial API recommends wake bytes before the first
+            // framed protobuf message so a sleeping parser can synchronize.
             std::array<std::uint8_t, 32> wake_bytes{};
             wake_bytes.fill(protocol::frame_start_2);
             write_bytes(wake_bytes);
@@ -86,6 +89,8 @@ public:
 
     bool send(std::uint32_t port_num, std::span<const std::uint8_t> payload) {
         try {
+            // Packets are group broadcasts. The radio chooses the configured
+            // PSK for channel_index_ and encrypts before transmitting over RF.
             send_protobuf(protocol::encode_to_radio_packet(
                 port_num,
                 payload,
@@ -102,6 +107,8 @@ public:
     }
 
     std::vector<ReceivedMessage> poll_received() {
+        // Move the entire queue to the caller quickly so serial processing is
+        // never held up by console rendering or application work.
         std::lock_guard lock{queue_mutex_};
         std::vector<ReceivedMessage> messages;
         messages.reserve(received_.size());
@@ -155,6 +162,7 @@ private:
 
                 const auto now = std::chrono::steady_clock::now();
                 if (now - last_heartbeat >= std::chrono::seconds{60}) {
+                    // Keep the host API session alive during idle periods.
                     send_protobuf(protocol::encode_heartbeat(++heartbeat_nonce_));
                     debug_log("sent periodic heartbeat");
                     last_heartbeat = now;
@@ -174,6 +182,8 @@ private:
         if (!packet) {
             const auto completed_config = protocol::decode_config_complete_id(frame);
             if (completed_config && *completed_config == config_nonce) {
+                // Match the SDK behavior: acknowledge the completed startup
+                // configuration stream with an immediate empty heartbeat.
                 send_protobuf(protocol::encode_heartbeat(0));
                 debug_log("configuration complete; sent initial heartbeat");
             }
@@ -213,6 +223,7 @@ private:
     }
 
     void write_bytes(std::span<const std::uint8_t> bytes) {
+        // User sends and reader-thread heartbeats share one serial transport.
         std::lock_guard lock{write_mutex_};
         serial_.write(bytes);
     }

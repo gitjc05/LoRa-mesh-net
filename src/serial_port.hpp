@@ -8,6 +8,8 @@
 
 namespace mesh_comm {
 
+// Small cross-platform blocking serial wrapper. read() uses short platform
+// timeouts so the owning reader thread can send heartbeats and shut down.
 class SerialPort {
 public:
     SerialPort() = default;

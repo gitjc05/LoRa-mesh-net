@@ -24,6 +24,7 @@ float read_float_le(std::span<const std::uint8_t, 4> input) {
 
 std::array<std::uint8_t, geolocation_payload_size> encode_geolocation(
     const GeolocationMessage& message) {
+    // Value initialization intentionally leaves ICD bytes 11 and 12 at zero.
     std::array<std::uint8_t, geolocation_payload_size> payload{};
     payload[0] = message.track_id;
     payload[1] = message.type;

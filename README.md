@@ -17,6 +17,9 @@ Python is not a runtime dependency. The application talks directly to the
 Meshtastic USB serial device API using a small native C++ protobuf wire codec.
 The official Meshtastic Python CLI is only used to provision and diagnose radios.
 
+See [docs/COMMUNICATION_FLOW.md](docs/COMMUNICATION_FLOW.md) for an ASCII block
+diagram of the USB, protocol, encryption, LoRa, and receive-thread paths.
+
 ## Hardware Setup
 
 1. Attach a suitable antenna before transmitting.
@@ -332,6 +335,7 @@ The output should report ARM `aarch64`.
 include/mesh_comm/       Public static-library headers
 src/                     Serial transport, Meshtastic protocol, and console app
 tests/                   Codec and protocol regression tests
+docs/COMMUNICATION_FLOW.md  ASCII communication-flow and thread-model diagrams
 ICD.txt                  Application payload definition
 Requirements.txt         Requirements, workflow, and bench record
 CMakePresets.json        Windows and Linux Ninja build presets

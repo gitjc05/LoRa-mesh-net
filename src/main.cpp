@@ -13,6 +13,7 @@
 
 namespace {
 
+// Input and the asynchronous receiver both render to the same console.
 std::mutex console_mutex;
 
 std::string channel_label(std::uint32_t channel) {
@@ -118,6 +119,8 @@ int main(int argc, char** argv) {
                  "/geo <tId> <type> <pred> <lon> <lat> <hae>, or /quit.\n";
 
     std::atomic<bool> keep_running{true};
+    // Console input remains blocking and simple. This polling thread drains
+    // radio messages independently so incoming traffic appears promptly.
     std::thread receiver{[&] {
         bool connection_loss_reported = false;
         while (keep_running) {
