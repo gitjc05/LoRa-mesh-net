@@ -18,6 +18,9 @@ inline constexpr std::uint32_t text_message_app = 1;
 inline constexpr std::uint32_t private_app = 256;
 inline constexpr std::uint32_t default_hop_limit = 3;
 inline constexpr std::uint32_t reliable_priority = 70;
+inline constexpr std::uint32_t public_channel_index = 0;
+inline constexpr std::uint32_t private_channel_index = 1;
+inline constexpr std::uint32_t maximum_channel_index = 7;
 
 struct ReceivedPacket {
     std::uint32_t from{};
@@ -34,7 +37,8 @@ Bytes encode_to_radio_packet(
     std::uint32_t destination = broadcast_node,
     std::uint32_t packet_id = 1,
     std::uint32_t hop_limit = default_hop_limit,
-    std::uint32_t priority = reliable_priority);
+    std::uint32_t priority = reliable_priority,
+    std::uint32_t channel_index = public_channel_index);
 
 Bytes encode_want_config(std::uint32_t nonce);
 Bytes encode_heartbeat(std::uint32_t nonce);

@@ -27,6 +27,7 @@ enum class ReceivedMessageType {
 struct ReceivedMessage {
     ReceivedMessageType type{};
     std::uint32_t from{};
+    std::uint32_t channel{};
     std::string text;
     GeolocationMessage geolocation;
 };
@@ -47,6 +48,8 @@ public:
 
     bool send_geo_chat(const std::string& text);
     bool send_geolocation(const GeolocationMessage& message);
+    bool select_channel(std::uint32_t channel_index);
+    std::uint32_t active_channel() const;
     std::vector<ReceivedMessage> poll_received();
 
     std::string last_error() const;

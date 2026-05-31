@@ -140,9 +140,13 @@ Bytes encode_mesh_packet(
     std::uint32_t destination,
     std::uint32_t packet_id,
     std::uint32_t hop_limit,
-    std::uint32_t priority) {
+    std::uint32_t priority,
+    std::uint32_t channel_index) {
     Bytes output;
     append_fixed_32_field(output, 2, destination);
+    if (channel_index != public_channel_index) {
+        append_varint_field(output, 3, channel_index);
+    }
     const auto data = encode_data(port_num, payload);
     append_bytes_field(output, 4, data);
     append_fixed_32_field(output, 6, packet_id);
@@ -225,17 +229,21 @@ Bytes encode_to_radio_packet(
     std::uint32_t destination,
     std::uint32_t packet_id,
     std::uint32_t hop_limit,
-    std::uint32_t priority) {
+    std::uint32_t priority,
+    std::uint32_t channel_index) {
     if (payload.size() > maximum_data_payload_size) {
         throw std::length_error("Meshtastic application payload exceeds 233 bytes");
     }
     if (packet_id == 0) {
         throw std::invalid_argument("Meshtastic packet ID must be nonzero");
     }
+    if (channel_index > maximum_channel_index) {
+        throw std::invalid_argument("Meshtastic channel index must be between 0 and 7");
+    }
 
     Bytes output;
-    const auto packet =
-        encode_mesh_packet(port_num, payload, destination, packet_id, hop_limit, priority);
+    const auto packet = encode_mesh_packet(
+        port_num, payload, destination, packet_id, hop_limit, priority, channel_index);
     append_bytes_field(output, 1, packet);
     return output;
 }

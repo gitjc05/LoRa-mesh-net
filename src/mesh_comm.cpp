@@ -90,7 +90,10 @@ public:
                 port_num,
                 payload,
                 protocol::broadcast_node,
-                next_packet_id()));
+                next_packet_id(),
+                protocol::default_hop_limit,
+                protocol::reliable_priority,
+                channel_index_));
             return true;
         } catch (const std::exception& exception) {
             set_error(exception.what());
@@ -107,6 +110,19 @@ public:
             received_.pop_front();
         }
         return messages;
+    }
+
+    bool select_channel(std::uint32_t channel_index) {
+        if (channel_index > protocol::maximum_channel_index) {
+            set_error("Meshtastic channel index must be between 0 and 7");
+            return false;
+        }
+        channel_index_ = channel_index;
+        return true;
+    }
+
+    std::uint32_t active_channel() const {
+        return channel_index_;
     }
 
     std::string last_error() const {
@@ -165,11 +181,13 @@ private:
         }
 
         debug_log("received mesh packet port=" + std::to_string(packet->port_num) +
+                  " channel=" + std::to_string(packet->channel) +
                   " payload_bytes=" + std::to_string(packet->payload.size()));
         if (packet->port_num == protocol::text_message_app) {
             ReceivedMessage message;
             message.type = ReceivedMessageType::geo_chat;
             message.from = packet->from;
+            message.channel = packet->channel;
             message.text.assign(packet->payload.begin(), packet->payload.end());
             push_received(std::move(message));
         } else if (packet->port_num == protocol::private_app) {
@@ -178,6 +196,7 @@ private:
                 ReceivedMessage message;
                 message.type = ReceivedMessageType::geolocation;
                 message.from = packet->from;
+                message.channel = packet->channel;
                 message.geolocation = *geolocation;
                 push_received(std::move(message));
             }
@@ -214,6 +233,7 @@ private:
     std::string last_error_;
     std::uint32_t heartbeat_nonce_{};
     std::atomic<std::uint32_t> packet_id_{std::random_device{}()};
+    std::atomic<std::uint32_t> channel_index_{protocol::private_channel_index};
 };
 
 MeshComm::MeshComm() : impl_{std::make_unique<Impl>()} {}
@@ -247,6 +267,14 @@ bool MeshComm::send_geo_chat(const std::string& text) {
 bool MeshComm::send_geolocation(const GeolocationMessage& message) {
     const auto payload = encode_geolocation(message);
     return impl_->send(protocol::private_app, payload);
+}
+
+bool MeshComm::select_channel(std::uint32_t channel_index) {
+    return impl_->select_channel(channel_index);
+}
+
+std::uint32_t MeshComm::active_channel() const {
+    return impl_->active_channel();
 }
 
 std::vector<ReceivedMessage> MeshComm::poll_received() {

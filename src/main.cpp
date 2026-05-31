@@ -1,4 +1,5 @@
 #include "mesh_comm/mesh_comm.hpp"
+#include "mesh_comm/protocol.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -14,19 +15,33 @@ namespace {
 
 std::mutex console_mutex;
 
-void print_prompt() {
-    std::cout << "> " << std::flush;
+std::string channel_label(std::uint32_t channel) {
+    if (channel == mesh_comm::protocol::private_channel_index) {
+        return "private ch1";
+    }
+    if (channel == mesh_comm::protocol::public_channel_index) {
+        return "public ch0";
+    }
+    return "ch" + std::to_string(channel);
 }
 
-void print_received(const mesh_comm::ReceivedMessage& message) {
+void print_prompt(const mesh_comm::MeshComm& client) {
+    std::cout << '[' << channel_label(client.active_channel()) << "] > " << std::flush;
+}
+
+void print_received(
+    const mesh_comm::MeshComm& client,
+    const mesh_comm::ReceivedMessage& message) {
     std::lock_guard lock{console_mutex};
     std::cout << '\n';
     if (message.type == mesh_comm::ReceivedMessageType::geo_chat) {
-        std::cout << "[GeoChat from 0x" << std::hex << std::setw(8) << std::setfill('0')
+        std::cout << "[GeoChat " << channel_label(message.channel) << " from 0x"
+                  << std::hex << std::setw(8) << std::setfill('0')
                   << message.from << std::dec << "] " << message.text << '\n';
     } else {
         const auto& geo = message.geolocation;
-        std::cout << "[Geolocation from 0x" << std::hex << std::setw(8) << std::setfill('0')
+        std::cout << "[Geolocation " << channel_label(message.channel) << " from 0x"
+                  << std::hex << std::setw(8) << std::setfill('0')
                   << message.from << std::dec << "]"
                   << " tId=" << static_cast<unsigned>(geo.track_id)
                   << " type=" << static_cast<unsigned>(geo.type)
@@ -35,7 +50,7 @@ void print_received(const mesh_comm::ReceivedMessage& message) {
                   << " lat=" << geo.latitude
                   << " hae=" << geo.hae << '\n';
     }
-    print_prompt();
+    print_prompt(client);
 }
 
 bool try_send_geo_command(mesh_comm::MeshComm& client, const std::string& line) {
@@ -98,19 +113,21 @@ int main(int argc, char** argv) {
     }
 
     std::cout << "Mesh Comm connected to " << config.device << '\n'
-              << "Enter GeoChat text, /geo <tId> <type> <pred> <lon> <lat> <hae>, or /quit.\n";
+              << "Active channel: private ch1 (encrypted group channel).\n"
+              << "Enter GeoChat text, /public, /private, "
+                 "/geo <tId> <type> <pred> <lon> <lat> <hae>, or /quit.\n";
 
     std::atomic<bool> keep_running{true};
     std::thread receiver{[&] {
         bool connection_loss_reported = false;
         while (keep_running) {
             for (const auto& message : client.poll_received()) {
-                print_received(message);
+                print_received(client, message);
             }
             if (!client.is_connected() && !connection_loss_reported) {
                 std::lock_guard lock{console_mutex};
                 std::cerr << "\nConnection lost: " << client.last_error() << '\n';
-                print_prompt();
+                print_prompt(client);
                 connection_loss_reported = true;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds{50});
@@ -121,7 +138,7 @@ int main(int argc, char** argv) {
     while (keep_running) {
         {
             std::lock_guard lock{console_mutex};
-            print_prompt();
+            print_prompt(client);
         }
         if (!std::getline(std::cin, line) || line == "/quit") {
             keep_running = false;
@@ -129,7 +146,15 @@ int main(int argc, char** argv) {
         }
 
         bool sent = false;
-        if (line.rfind("/geo", 0) == 0) {
+        if (line == "/public") {
+            sent = client.select_channel(mesh_comm::protocol::public_channel_index);
+            std::lock_guard lock{console_mutex};
+            std::cout << "Active channel: public ch0 (default public Meshtastic channel).\n";
+        } else if (line == "/private") {
+            sent = client.select_channel(mesh_comm::protocol::private_channel_index);
+            std::lock_guard lock{console_mutex};
+            std::cout << "Active channel: private ch1 (encrypted group channel).\n";
+        } else if (line.rfind("/geo", 0) == 0) {
             sent = try_send_geo_command(client, line);
         } else if (!line.empty()) {
             sent = client.send_geo_chat(line);

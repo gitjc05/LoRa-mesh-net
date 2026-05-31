@@ -88,6 +88,27 @@ void test_text_encoding() {
     };
     expect(bytes == expected, "Text ToRadio protobuf matches official SDK output fields");
 
+    const auto private_bytes = mesh_comm::protocol::encode_to_radio_packet(
+        mesh_comm::protocol::text_message_app,
+        text,
+        mesh_comm::protocol::broadcast_node,
+        0x12345678,
+        mesh_comm::protocol::default_hop_limit,
+        mesh_comm::protocol::reliable_priority,
+        mesh_comm::protocol::private_channel_index);
+    const std::vector<std::uint8_t> expected_private{
+        0x0A, 0x18,
+        0x15, 0xFF, 0xFF, 0xFF, 0xFF,
+        0x18, 0x01,
+        0x22, 0x06,
+        0x08, 0x01,
+        0x12, 0x02, 'h', 'i',
+        0x35, 0x78, 0x56, 0x34, 0x12,
+        0x48, 0x03,
+        0x58, 0x46
+    };
+    expect(private_bytes == expected_private, "Private sends select Meshtastic channel index 1");
+
     bool rejected_oversized_payload = false;
     try {
         const std::array<std::uint8_t, mesh_comm::protocol::maximum_data_payload_size + 1>
