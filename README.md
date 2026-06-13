@@ -1,221 +1,163 @@
-# Mesh Comm
+# LoRa Mesh Net
 
-Mesh Comm is a lightweight C++20 console application and static library for
-sending data through a USB-connected Muzi Works Base DUO running Meshtastic
-firmware.
+LoRa Mesh Net is a C++20 Meshtastic client for USB-connected Muzi Works Base DUO
+radios. It talks directly to the Meshtastic serial API, builds a reusable static
+library, and provides console executables for private GeoChat messaging and
+range-test acknowledgments.
 
-The application supports:
+Python is not required at runtime. The official Meshtastic Python CLI is used
+only for radio provisioning and diagnostics.
 
-- Private group communication by default
-- Optional public Meshtastic communication selected with `/public`
-- GeoChat text messages over Meshtastic `TEXT_MESSAGE_APP` port `1`
-- Asynchronous reception while the user types in the console
-- Windows and Linux serial devices
-- Multiple concurrent instances when each instance selects a different Base DUO
+## Features
 
-Python is not a runtime dependency. The application talks directly to the
-Meshtastic USB serial device API using a small native C++ protobuf wire codec.
-The official Meshtastic Python CLI is only used to provision and diagnose radios.
+- Native C++ Meshtastic serial API client
+- Windows and Linux serial-device support
+- Static library target: `mesh_comm`
+- Interactive console target: `mesh_net`
+- Private-channel ACK responder target: `mesh_range_test`
+- Private group communication on Meshtastic channel `1` by default
+- Optional public Meshtastic communication with `/public`
+- GeoChat text over Meshtastic `TEXT_MESSAGE_APP` port `1`
+- ICD payload transmission over Meshtastic `PRIVATE_APP` port `256`
+- Asynchronous receive handling while the user types
 
 See [docs/COMMUNICATION_FLOW.md](docs/COMMUNICATION_FLOW.md) for an ASCII block
 diagram of the USB, protocol, encryption, LoRa, and receive-thread paths.
 
-## Hardware Setup
+## Hardware
 
-1. Attach a suitable antenna before transmitting.
-2. Connect the Muzi Works Base DUO with a USB data cable.
-3. Confirm that the device appears as a serial device:
-   - Windows example: `COM4`
-   - Linux example: `/dev/ttyACM0`
-4. Provision the radio using the Meshtastic CLI instructions below.
+Required hardware:
 
-The development radios were validated with Muzi Works `muzi-base` Meshtastic
-firmware `2.7.15.42e56ae92`.
+- Muzi Works Base DUO running Meshtastic firmware
+- USB data cable
+- Suitable antenna attached before transmitting
+
+Typical serial device names:
+
+```text
+Windows: COM4
+Linux:   /dev/ttyACM0
+```
 
 ## Channel Layout
 
-Each authorized DUO must use this messaging-channel layout:
+Each authorized radio should use this channel layout:
 
 | Index | Role | Name | Purpose |
 | --- | --- | --- | --- |
 | `0` | Primary | Default `LongFast` | Optional public Meshtastic communication |
 | `1` | Secondary | `mesh-net` | Private group communication |
 
-The application starts on private channel `1`. Nearby radios may receive or
-relay the encrypted radio packet, but only DUOs provisioned with the private
-channel PSK can decrypt its payload.
+`mesh_net` and `mesh_range_test` use private channel `1` by default. Nearby
+radios may detect or relay encrypted radio traffic, but only radios provisioned
+with the private channel PSK can decrypt private-channel payloads.
 
-Enter `/public` to send on public channel `0`. Enter `/private` to return to the
-encrypted group channel. Public mode is intentionally not private.
+Do not commit private channel keys to the repository.
 
 ## Meshtastic CLI
 
-The official Meshtastic Python CLI is used when adding or diagnosing a DUO. It
-is not needed while running `mesh_net`.
+Install the official CLI in a virtual environment before provisioning radios.
 
-### Install The CLI
-
-Create a reusable environment on Windows PowerShell:
+### Windows
 
 ```powershell
-C:
-cd C:\Users\Owner\source
-mkdir Dependencies -Force
-python -m venv C:\Users\Owner\source\Dependencies\meshtastic-venv
-C:\Users\Owner\source\Dependencies\meshtastic-venv\Scripts\Activate.ps1
+python -m venv .venv-meshtastic
+.\.venv-meshtastic\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install meshtastic dotmap
 ```
 
-For later Windows sessions, activate the installed CLI with:
-
-```powershell
-C:\Users\Owner\source\Dependencies\meshtastic-venv\Scripts\Activate.ps1
-```
-
-On Linux, create an environment in a persistent dependency directory:
+### Linux
 
 ```bash
-mkdir -p ~/source/Dependencies
-python3 -m venv ~/source/Dependencies/meshtastic-venv
-source ~/source/Dependencies/meshtastic-venv/bin/activate
+python3 -m venv .venv-meshtastic
+source .venv-meshtastic/bin/activate
 python -m pip install --upgrade pip
 python -m pip install meshtastic dotmap
 ```
 
-### Provision A New DUO
+## Radio Provisioning
 
-Replace `COM7` with the new Windows COM port. On Linux, use a path such as
-`/dev/ttyACM0`. Replace `<PRIVATE_CHANNEL_PSK>` with the Base64 PSK supplied
-privately by the project owner. Do not commit that secret to the repository.
+Replace `COM4` with the local serial device, for example `/dev/ttyACM0` on
+Linux. Use the legally correct region for the deployment location.
 
-Set the legal region, the standard `LONG_FAST` modem preset, and the recommended
-three-hop limit:
+Configure the LoRa region, modem preset, and hop limit:
 
 ```powershell
-meshtastic --port COM7 --set lora.region US --set lora.modem_preset LONG_FAST --set lora.hop_limit 3
+meshtastic --port COM4 --set lora.region US --set lora.modem_preset LONG_FAST --set lora.hop_limit 3
 ```
 
-`LONG_FAST` is Meshtastic's default radio modem preset. It provides a practical
-balance between range and transmission time. Radios must use matching region
-and modem settings to communicate.
-
-Keep public channel `0`, disable its MQTT gateway forwarding, and disable
-automatic built-in location sharing on that public channel:
+Keep channel `0` as the public Meshtastic channel, disable MQTT forwarding, and
+disable automatic built-in location precision on that public channel:
 
 ```powershell
-meshtastic --port COM7 --ch-set psk default --ch-set uplink_enabled false --ch-set downlink_enabled false --ch-set module_settings.position_precision 0 --ch-index 0
+meshtastic --port COM4 --ch-set psk default --ch-set uplink_enabled false --ch-set downlink_enabled false --ch-set module_settings.position_precision 0 --ch-index 0
 ```
 
 Add the private secondary channel:
 
 ```powershell
-meshtastic --port COM7 --ch-add mesh-net
+meshtastic --port COM4 --ch-add mesh-net
 ```
 
-Load the shared AES-256 PSK and keep MQTT forwarding disabled:
+Load the shared private PSK on channel `1`:
 
 ```powershell
-meshtastic --port COM7 --ch-set name mesh-net --ch-set psk "base64:<PRIVATE_CHANNEL_PSK>" --ch-set uplink_enabled false --ch-set downlink_enabled false --ch-index 1
+meshtastic --port COM4 --ch-set name mesh-net --ch-set psk "base64:<PRIVATE_CHANNEL_PSK>" --ch-set uplink_enabled false --ch-set downlink_enabled false --ch-index 1
 ```
 
-Inspect the completed configuration:
+Inspect the final configuration:
 
 ```powershell
-meshtastic --port COM7 --info
+meshtastic --port COM4 --info
 ```
 
 If channel `1` already exists, skip `--ch-add mesh-net` and apply the
-`--ch-index 1` command directly.
+`--ch-index 1` configuration command directly.
 
-### Existing Development DUOs
-
-The same provisioning commands apply to the development DUOs by replacing
-`COM7` with `COM4` or `COM6`:
-
-```powershell
-meshtastic --port COM4 --set lora.region US --set lora.modem_preset LONG_FAST --set lora.hop_limit 3
-meshtastic --port COM6 --set lora.region US --set lora.modem_preset LONG_FAST --set lora.hop_limit 3
-meshtastic --port COM4 --info
-meshtastic --port COM6 --info
-```
-
-### CLI Command Reference
-
-These are the Meshtastic CLI operations used during project setup and
-diagnostics:
-
-```powershell
-# Inspect firmware, LoRa configuration, and channels
-meshtastic --port COM4 --info
-
-# Select the legally correct region for operation in the United States
-meshtastic --port COM4 --set lora.region US
-
-# Select Meshtastic's default range/speed modem preset
-meshtastic --port COM4 --set lora.modem_preset LONG_FAST
-
-# Keep the recommended maximum relay count
-meshtastic --port COM4 --set lora.hop_limit 3
-
-# Add a named secondary messaging channel
-meshtastic --port COM4 --ch-add mesh-net
-
-# Set a secure shared private-channel key
-meshtastic --port COM4 --ch-set psk "base64:<PRIVATE_CHANNEL_PSK>" --ch-index 1
-
-# Explicitly disable channel forwarding through MQTT gateways
-meshtastic --port COM4 --ch-set uplink_enabled false --ch-set downlink_enabled false --ch-index 1
-
-# Restore the standard public channel key when required
-meshtastic --port COM4 --ch-set psk default --ch-index 0
-
-# Run the official stress test against all connected Meshtastic devices
-meshtastic --test
-```
-
-The value `default` intentionally selects Meshtastic's publicly known default
-key. Never use it for confidential traffic. To create a different private
-deployment PSK on one radio, the CLI can generate a secure random key:
+To generate a new private key on one radio, use:
 
 ```powershell
 meshtastic --port COM4 --ch-set psk random --ch-index 1
 meshtastic --port COM4 --info
 ```
 
-Copy the generated single-channel Base64 PSK from `--info` to the other
-authorized DUOs using the `base64:<PRIVATE_CHANNEL_PSK>` form.
+Copy the generated Base64 PSK from `--info` to every other authorized radio
+using the `base64:<PRIVATE_CHANNEL_PSK>` form.
+
+Run the official CLI stress test against connected Meshtastic devices:
+
+```powershell
+meshtastic --test
+```
 
 ## Build
 
 ### Windows
 
-Install Visual Studio with the C++ toolchain, CMake, and Ninja. Open a Visual
-Studio x64 Native Tools command prompt from the repository root:
+Install Visual Studio with the C++ toolchain, CMake, and Ninja. From a Visual
+Studio x64 Native Tools command prompt:
 
 ```powershell
 cmake --preset windows-debug
 cmake --build --preset build-windows-debug
 ctest --preset test-windows-debug
-```
 
-Build the release executable:
-
-```powershell
 cmake --preset windows-release
 cmake --build --preset build-windows-release
 ctest --test-dir out\build\Windows\windows-release --output-on-failure
 ```
 
-The Windows release executable is:
+Release executables:
 
 ```text
 out\build\Windows\windows-release\mesh_net.exe
+out\build\Windows\windows-release\mesh_range_test.exe
 ```
 
 ### Linux
 
-Install the required tools:
+Install build tools:
 
 ```bash
 sudo apt update
@@ -228,25 +170,22 @@ Build and test:
 cmake --preset linux-debug
 cmake --build --preset build-linux-debug
 ctest --preset test-linux-debug
-```
 
-Build the release executable:
-
-```bash
 cmake --preset linux-release
 cmake --build --preset build-linux-release
 ctest --test-dir out/build/Linux/linux-release --output-on-failure
 ```
 
-The Linux release executable is:
+Release executables:
 
 ```text
 out/build/Linux/linux-release/mesh_net
+out/build/Linux/linux-release/mesh_range_test
 ```
 
-## Run
+## Run `mesh_net`
 
-Start the executable:
+Start the interactive console:
 
 ```powershell
 .\out\build\Windows\windows-release\mesh_net.exe
@@ -256,7 +195,7 @@ Start the executable:
 ./out/build/Linux/linux-release/mesh_net
 ```
 
-The program asks which serial device to open:
+The program prompts for a serial device:
 
 ```text
 COM port [COM4]:
@@ -268,17 +207,14 @@ or:
 Serial device [/dev/ttyACM0]:
 ```
 
-Press Enter to accept the offered default. If the selected device is busy or
-unavailable, the application reports the error and asks again. This allows a
-second instance to select another connected Base DUO.
-
-The console prompt identifies the active outgoing channel:
+Normal text is transmitted as GeoChat on the active channel. The prompt shows
+the current outgoing channel:
 
 ```text
 [private ch1] >
 ```
 
-Normal text is transmitted as GeoChat. Available commands:
+Commands:
 
 ```text
 /private
@@ -287,9 +223,33 @@ Normal text is transmitted as GeoChat. Available commands:
 /quit
 ```
 
+## Run `mesh_range_test`
+
+`mesh_range_test` is a private-channel responder for field testing. It listens
+for GeoChat messages on private channel `1` and replies with:
+
+```text
+ACK <received message>
+```
+
+Start the responder:
+
+```powershell
+.\out\build\Windows\windows-release\mesh_range_test.exe
+```
+
+```bash
+./out/build/Linux/linux-release/mesh_range_test
+```
+
+Stop it with `Ctrl+C`.
+
+Messages beginning with `ACK ` are ignored to prevent responder-to-responder
+feedback loops.
+
 ## Linux Serial Permissions
 
-If the application cannot open the Linux serial device, add the current user to
+If the application cannot open a Linux serial device, add the current user to
 the `dialout` group:
 
 ```bash
@@ -306,56 +266,44 @@ ls /dev/ttyACM* /dev/ttyUSB* 2>/dev/null
 
 ## Jetson Orin Nano
 
-Build Mesh Comm directly on the Jetson Orin Nano. A desktop WSL executable is
-normally an `x86_64` binary, while the Jetson uses ARM64 (`aarch64`). Copying an
-`x86_64` executable to the Jetson causes an `Exec format error`.
+Build directly on the Jetson Orin Nano. A desktop WSL build is normally an
+`x86_64` binary, while the Jetson uses ARM64 (`aarch64`). Copying an `x86_64`
+binary to the Jetson produces an `Exec format error`.
 
 ```bash
 sudo apt update
 sudo apt install -y build-essential cmake ninja-build git
+
 git clone <repository-url>
 cd mesh_net
+
 cmake --preset linux-release
 cmake --build --preset build-linux-release
 ctest --test-dir out/build/Linux/linux-release --output-on-failure
-./out/build/Linux/linux-release/mesh_net
 ```
 
-Confirm the architecture:
+Confirm the target architecture:
 
 ```bash
 file out/build/Linux/linux-release/mesh_net
 ```
 
-The output should report ARM `aarch64`.
+The output should report ARM `aarch64` on Jetson.
 
 ## Project Layout
 
 ```text
-include/mesh_comm/       Public static-library headers
-src/                     Serial transport, Meshtastic protocol, and console app
-tests/                   Codec and protocol regression tests
+include/mesh_comm/          Public static-library headers
+src/                        Serial transport, protocol code, and executables
+tests/                      Codec and protocol regression tests
 docs/COMMUNICATION_FLOW.md  ASCII communication-flow and thread-model diagrams
-ICD.txt                  Application payload definition
-Requirements.txt         Requirements, workflow, and bench record
-CMakePresets.json        Windows and Linux Ninja build presets
+ICD.txt                     Application payload definition
+CMakePresets.json           Windows and Linux Ninja build presets
 ```
-
-## Bench Validation
-
-The following paths were tested with two Base DUOs connected as `COM4` and
-`COM6`:
-
-- Official Meshtastic CLI multi-radio test: `10/10` transmissions passed
-- Bidirectional GeoChat between two concurrent Mesh Comm processes
-- Second-process retry after initially selecting a busy serial port
-- Windows debug and release builds
-- Linux debug and release builds under Ubuntu WSL
 
 ## References
 
 - [Meshtastic encryption](https://meshtastic.org/docs/overview/encryption/)
 - [Meshtastic channel configuration](https://meshtastic.org/docs/configuration/radio/channels/)
 - [Meshtastic LoRa configuration](https://meshtastic.org/docs/configuration/radio/lora/)
-- [Meshtastic configuration tips](https://meshtastic.org/docs/configuration/tips/)
 - [Meshtastic Python CLI](https://github.com/meshtastic/python)

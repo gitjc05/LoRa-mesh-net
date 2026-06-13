@@ -25,6 +25,9 @@ endif()
 add_executable(mesh_net src/main.cpp)
 target_link_libraries(mesh_net PRIVATE mesh_comm)
 
+add_executable(mesh_range_test src/range_test.cpp)
+target_link_libraries(mesh_range_test PRIVATE mesh_comm)
+
 include(CTest)
 
 if(BUILD_TESTING)
