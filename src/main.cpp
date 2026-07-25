@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
@@ -15,6 +16,23 @@ namespace {
 
 // Input and the asynchronous receiver both render to the same console.
 std::mutex console_mutex;
+
+std::string trim_copy(const std::string& text) {
+    const auto first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        return {};
+    }
+    const auto last = text.find_last_not_of(" \t\r\n");
+    return text.substr(first, last - first + 1);
+}
+
+std::string lower_ascii(std::string text) {
+    for (auto& character : text) {
+        character = static_cast<char>(
+            std::tolower(static_cast<unsigned char>(character)));
+    }
+    return text;
+}
 
 std::string channel_label(std::uint32_t channel) {
     if (channel == mesh_comm::protocol::private_channel_index) {
@@ -143,27 +161,33 @@ int main(int argc, char** argv) {
             std::lock_guard lock{console_mutex};
             print_prompt(client);
         }
-        if (!std::getline(std::cin, line) || line == "/quit") {
+        if (!std::getline(std::cin, line)) {
+            keep_running = false;
+            break;
+        }
+
+        const auto command = lower_ascii(trim_copy(line));
+        if (command == "/quit") {
             keep_running = false;
             break;
         }
 
         bool sent = false;
-        if (line == "/public") {
+        if (command == "/public") {
             sent = client.select_channel(mesh_comm::protocol::public_channel_index);
             std::lock_guard lock{console_mutex};
             std::cout << "Active channel: public ch0 (default public Meshtastic channel).\n";
-        } else if (line == "/private") {
+        } else if (command == "/private") {
             sent = client.select_channel(mesh_comm::protocol::private_channel_index);
             std::lock_guard lock{console_mutex};
             std::cout << "Active channel: private ch1 (encrypted group channel).\n";
-        } else if (line.rfind("/geo", 0) == 0) {
+        } else if (command.rfind("/geo", 0) == 0) {
             sent = try_send_geo_command(client, line);
-        } else if (!line.empty()) {
+        } else if (!command.empty()) {
             sent = client.send_geo_chat(line);
         }
 
-        if (!sent && !line.empty()) {
+        if (!sent && !command.empty()) {
             std::lock_guard lock{console_mutex};
             std::cerr << "Send failed: " << client.last_error() << '\n';
         }
