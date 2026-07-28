@@ -7,6 +7,7 @@ add_library(mesh_comm STATIC
     src/mesh_comm.cpp
     src/protocol.cpp
     src/serial_port.cpp
+    src/tak_cot.cpp
 )
 
 target_include_directories(mesh_comm
@@ -20,6 +21,10 @@ target_compile_features(mesh_comm PUBLIC cxx_std_20)
 
 if(WIN32)
     target_compile_definitions(mesh_comm PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_sources(mesh_comm PRIVATE src/tak_udp_sender_win32.cpp)
+    target_link_libraries(mesh_comm PRIVATE ws2_32)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(mesh_comm PRIVATE src/tak_udp_sender_linux.cpp)
 endif()
 
 add_executable(mesh_net src/main.cpp)

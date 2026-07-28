@@ -19,6 +19,7 @@ only for radio provisioning and diagnostics.
 - Optional public Meshtastic communication with `/public`
 - GeoChat text over Meshtastic `TEXT_MESSAGE_APP` port `1`
 - ICD payload transmission over Meshtastic `PRIVATE_APP` port `256`
+- TAK CoT UDP forwarding to `127.0.0.1:4242` for flagged geolocation messages
 - Asynchronous receive handling while the user types
 
 See [docs/COMMUNICATION_FLOW.md](docs/COMMUNICATION_FLOW.md) for an ASCII block
@@ -219,7 +220,7 @@ Commands:
 ```text
 /private
 /public
-/geo <tId> <type> <pred> <lon> <lat> <hae>
+/geo <tId> <type> <pred 0-127> <lon> <lat> <hae> [takForward 0|1]
 /quit
 ```
 
@@ -297,7 +298,7 @@ include/mesh_comm/          Public static-library headers
 src/                        Serial transport, protocol code, and executables
 tests/                      Codec and protocol regression tests
 docs/COMMUNICATION_FLOW.md  ASCII communication-flow and thread-model diagrams
-ICD.txt                     Application payload definition
+ICD.md                      Application payload and TAK CoT mapping
 CMakePresets.json           Windows and Linux Ninja build presets
 ```
 

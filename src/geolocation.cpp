@@ -28,7 +28,10 @@ std::array<std::uint8_t, geolocation_payload_size> encode_geolocation(
     std::array<std::uint8_t, geolocation_payload_size> payload{};
     payload[0] = message.track_id;
     payload[1] = message.type;
-    payload[2] = message.prediction_code;
+    payload[2] = static_cast<std::uint8_t>(message.prediction_code & 0x7F);
+    if (message.tak_forward) {
+        payload[2] |= 0x80;
+    }
     write_float_le(std::span<std::uint8_t, 4>{payload.data() + 3, 4}, message.longitude);
     write_float_le(std::span<std::uint8_t, 4>{payload.data() + 7, 4}, message.latitude);
     write_float_le(std::span<std::uint8_t, 4>{payload.data() + 13, 4}, message.hae);
@@ -44,7 +47,8 @@ std::optional<GeolocationMessage> decode_geolocation(
     return GeolocationMessage{
         payload[0],
         payload[1],
-        payload[2],
+        (payload[2] & 0x80) != 0,
+        static_cast<std::uint8_t>(payload[2] & 0x7F),
         read_float_le(std::span<const std::uint8_t, 4>{payload.data() + 3, 4}),
         read_float_le(std::span<const std::uint8_t, 4>{payload.data() + 7, 4}),
         read_float_le(std::span<const std::uint8_t, 4>{payload.data() + 13, 4})

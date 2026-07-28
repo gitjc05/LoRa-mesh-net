@@ -1,5 +1,7 @@
 #include "mesh_comm/mesh_comm.hpp"
 #include "mesh_comm/protocol.hpp"
+#include "mesh_comm/tak_cot.hpp"
+#include "mesh_comm/tak_udp_sender.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -65,9 +67,31 @@ void print_received(
                   << " tId=" << static_cast<unsigned>(geo.track_id)
                   << " type=" << static_cast<unsigned>(geo.type)
                   << " pred=" << static_cast<unsigned>(geo.prediction_code)
+                  << " takForward=" << (geo.tak_forward ? "true" : "false")
                   << " lon=" << geo.longitude
                   << " lat=" << geo.latitude
                   << " hae=" << geo.hae << '\n';
+    }
+    print_prompt(client);
+}
+
+void forward_tak_if_requested(
+    const mesh_comm::MeshComm& client,
+    const mesh_comm::ReceivedMessage& message) {
+    if (message.type != mesh_comm::ReceivedMessageType::geolocation ||
+        !message.geolocation.tak_forward) {
+        return;
+    }
+
+    const auto cot = mesh_comm::make_tak_cot(message.geolocation, message.from);
+    std::string error;
+    const auto sent = mesh_comm::send_tak_cot_udp(cot, error);
+
+    std::lock_guard lock{console_mutex};
+    if (sent) {
+        std::cout << "\n[TAK CoT forwarded to 127.0.0.1:4242 UDP]\n";
+    } else {
+        std::cerr << "\nTAK CoT forward failed: " << error << '\n';
     }
     print_prompt(client);
 }
@@ -78,17 +102,29 @@ bool try_send_geo_command(mesh_comm::MeshComm& client, const std::string& line) 
     unsigned track_id = 0;
     unsigned type = 0;
     unsigned prediction = 0;
+    unsigned tak_forward = 0;
+    std::string trailing;
     mesh_comm::GeolocationMessage message;
     input >> command >> track_id >> type >> prediction
           >> message.longitude >> message.latitude >> message.hae;
-    if (!input || track_id > 255 || type > 255 || prediction > 255) {
+    if (!input) {
         std::lock_guard lock{console_mutex};
-        std::cout << "Usage: /geo <tId> <type> <pred> <lon> <lat> <hae>\n";
+        std::cout << "Usage: /geo <tId> <type> <pred 0-127> <lon> <lat> <hae> [takForward 0|1]\n";
+        return false;
+    }
+    if (!(input >> tak_forward)) {
+        input.clear();
+    }
+    if ((input >> trailing) || track_id > 255 || type > 255 || prediction > 127 ||
+        tak_forward > 1) {
+        std::lock_guard lock{console_mutex};
+        std::cout << "Usage: /geo <tId> <type> <pred 0-127> <lon> <lat> <hae> [takForward 0|1]\n";
         return false;
     }
 
     message.track_id = static_cast<std::uint8_t>(track_id);
     message.type = static_cast<std::uint8_t>(type);
+    message.tak_forward = tak_forward != 0;
     message.prediction_code = static_cast<std::uint8_t>(prediction);
     return client.send_geolocation(message);
 }
@@ -134,7 +170,7 @@ int main(int argc, char** argv) {
     std::cout << "Mesh Comm connected to " << config.device << '\n'
               << "Active channel: private ch1 (encrypted group channel).\n"
               << "Enter GeoChat text, /public, /private, "
-                 "/geo <tId> <type> <pred> <lon> <lat> <hae>, or /quit.\n";
+                 "/geo <tId> <type> <pred> <lon> <lat> <hae> [takForward 0|1], or /quit.\n";
 
     std::atomic<bool> keep_running{true};
     // Console input remains blocking and simple. This polling thread drains
@@ -144,6 +180,7 @@ int main(int argc, char** argv) {
         while (keep_running) {
             for (const auto& message : client.poll_received()) {
                 print_received(client, message);
+                forward_tak_if_requested(client, message);
             }
             if (!client.is_connected() && !connection_loss_reported) {
                 std::lock_guard lock{console_mutex};

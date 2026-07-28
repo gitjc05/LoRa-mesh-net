@@ -1,5 +1,6 @@
 #include "mesh_comm/geolocation.hpp"
 #include "mesh_comm/protocol.hpp"
+#include "mesh_comm/tak_cot.hpp"
 
 #include <array>
 #include <bit>
@@ -49,15 +50,17 @@ void append_fixed_32(std::vector<std::uint8_t>& bytes, std::uint8_t key, std::ui
 }
 
 void test_geolocation_codec() {
-    const mesh_comm::GeolocationMessage input{7, 2, 9, -77.0365F, 38.8977F, 14.25F};
+    const mesh_comm::GeolocationMessage input{7, 2, true, 9, -77.0365F, 38.8977F, 14.25F};
     const auto bytes = mesh_comm::encode_geolocation(input);
 
     expect(bytes.size() == 17, "Geolocation message is 17 bytes");
-    expect(bytes[0] == 7 && bytes[1] == 2 && bytes[2] == 9, "Geolocation prefix fields");
+    expect(bytes[0] == 7 && bytes[1] == 2 && bytes[2] == 0x89, "Geolocation prefix fields");
     expect(bytes[11] == 0 && bytes[12] == 0, "Reserved ICD bytes are zero-filled");
 
     const auto decoded = mesh_comm::decode_geolocation(bytes);
     expect(decoded.has_value(), "Geolocation payload decodes");
+    expect(decoded && decoded->tak_forward, "TAK forwarding flag round trips");
+    expect(decoded && decoded->prediction_code == 9, "Prediction code uses low seven bits");
     expect(decoded && std::bit_cast<std::uint32_t>(decoded->longitude) ==
                           std::bit_cast<std::uint32_t>(input.longitude),
            "Longitude round trips");
@@ -67,6 +70,15 @@ void test_geolocation_codec() {
     expect(decoded && std::bit_cast<std::uint32_t>(decoded->hae) ==
                           std::bit_cast<std::uint32_t>(input.hae),
            "HAE round trips");
+
+    const std::array<std::uint8_t, mesh_comm::geolocation_payload_size> max_prediction{
+        1, 2, 0x7F, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    };
+    const auto max_prediction_decoded = mesh_comm::decode_geolocation(max_prediction);
+    expect(max_prediction_decoded && !max_prediction_decoded->tak_forward,
+           "Clear MSB disables TAK forwarding");
+    expect(max_prediction_decoded && max_prediction_decoded->prediction_code == 127,
+           "Prediction code supports values 0 through 127");
 }
 
 void test_text_encoding() {
@@ -169,6 +181,24 @@ void test_configuration_handshake() {
     expect(config_id && *config_id == 69420, "Configuration completion ID decodes");
 }
 
+void test_tak_cot_conversion() {
+    const mesh_comm::GeolocationMessage message{7, 1, true, 9, -77.0365F, 38.8977F, 14.25F};
+    const auto cot = mesh_comm::make_tak_cot(message, 0xAC9880F5);
+
+    expect(cot.find("<event version=\"2.0\"") != std::string::npos,
+           "TAK CoT event is generated");
+    expect(cot.find("uid=\"mesh-ac9880f5-track-7\"") != std::string::npos,
+           "TAK CoT UID includes sender and track ID");
+    expect(cot.find("type=\"a-f-G-U-C\"") != std::string::npos,
+           "TAK CoT type maps track type");
+    expect(cot.find("lat=\"38.8977013\"") != std::string::npos,
+           "TAK CoT latitude maps from ICD latitude");
+    expect(cot.find("lon=\"-77.0364990\"") != std::string::npos,
+           "TAK CoT longitude maps from ICD longitude");
+    expect(cot.find("hae=\"14.2500000\"") != std::string::npos,
+           "TAK CoT HAE maps from ICD HAE");
+}
+
 void test_official_sdk_receive_vector() {
     const std::vector<std::uint8_t> from_radio{
         0x12, 0x3F,
@@ -205,6 +235,7 @@ int main() {
     test_text_encoding();
     test_receive_and_framing();
     test_configuration_handshake();
+    test_tak_cot_conversion();
     test_official_sdk_receive_vector();
 
     if (failures != 0) {

@@ -7,11 +7,12 @@
 
 namespace mesh_comm {
 
-// Application payload defined by ICD.txt. The wire codec preserves the ICD's
+// Application payload defined by ICD.md. The wire codec preserves the ICD's
 // little-endian float representation and its two reserved bytes.
 struct GeolocationMessage {
     std::uint8_t track_id{};
     std::uint8_t type{};
+    bool tak_forward{};
     std::uint8_t prediction_code{};
     float longitude{};
     float latitude{};

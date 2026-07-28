@@ -113,7 +113,7 @@ Normal console text follows this path:
 ```
 
 The `/geo` command follows the same path but encodes the application payload
-from `ICD.txt` and selects Meshtastic `PRIVATE_APP` port `256`.
+from `ICD.md` and selects Meshtastic `PRIVATE_APP` port `256`.
 
 ## Inbound Message Path
 
